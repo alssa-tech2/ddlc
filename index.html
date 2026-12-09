@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Présentation du Serveur Discord</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1a1124;
+      font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+      user-select: none;
+    }
+
+    body {
+      position: relative;
+      cursor: pointer;
+    }
+
+    /* Écran de démarrage : choix Petit écran / Grand écran + lancement plein écran */
+    .launch-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: radial-gradient(circle at center, rgba(46, 20, 56, 0.94) 0%, rgba(18, 8, 24, 0.98) 100%);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      cursor: default;
+      transition: opacity 0.3s ease;
+    }
+
+    .launch-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .launch-card {
+      background: rgba(255, 245, 251, 0.96);
+      border: 3.5px solid #ff76ac;
+      border-radius: 18px;
+      padding: clamp(22px, 4vh, 36px) clamp(20px, 4vw, 40px);
+      max-width: 520px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 20px 55px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .launch-title {
+      font-size: clamp(1.35rem, 3vw, 1.85rem);
+      font-weight: 800;
+      color: #4a2348;
+    }
+
+    .launch-sub {
+      font-size: clamp(0.92rem, 1.8vw, 1.05rem);
+      color: #6e456b;
+      line-height: 1.45;
+    }
+
+    .launch-buttons {
+      display: flex;
+      gap: 14px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .launch-choice-btn {
+      flex: 1 1 180px;
+      border: 2.5px solid #ff6ea9;
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-size: 1.05rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .launch-choice-btn span.sub-tag {
+      font-size: 0.78rem;
+      font-weight: 600;
+      opacity: 0.85;
+    }
+
+    .btn-small-screen {
+      background: #ffffff;
+      color: #c92a76;
+    }
+
+    .btn-small-screen:hover {
+      background: #ff6ea9;
+      color: #ffffff;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(255, 110, 169, 0.45);
+    }
+
+    .btn-large-screen {
+      background: linear-gradient(135deg, #5865f2, #eb459e);
+      color: #ffffff;
+      border-color: #ffffff;
+      box-shadow: 0 6px 20px rgba(88, 101, 242, 0.45);
+    }
+
+    .btn-large-screen:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 10px 26px rgba(88, 101, 242, 0.65);
+    }
+
+    /* Conteneur surdimensionné : zéro bande vide pendant les secousses */
+    .scene-viewport {
+      position: fixed;
+      inset: -24px;
+      width: calc(100vw + 48px);
+      height: calc(100dvh + 48px);
+      background-color: #1a1124;
+      background-image: url("clubroom.jpg");
+      background-repeat: no-repeat;
+      background-position: center center;
+      background-size: 100% 100%;
+      z-index: 1;
+      overflow: hidden;
+    }
+
+    .scene-viewport::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        to top,
+        rgba(20, 10, 26, 0.22) 0%,
+        rgba(20, 10, 26, 0.02) 45%,
+        rgba(20, 10, 26, 0.08) 100%
+      );
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    @keyframes screenShake {
+      0%, 100% { transform: translate(0, 0); }
+      15% { transform: translate(-14px, 9px); }
+      30% { transform: translate(14px, -9px); }
+      45% { transform: translate(-10px, -7px); }
+      60% { transform: translate(10px, 7px); }
+      75% { transform: translate(-5px, 4px); }
+    }
+
+    .scene-viewport.screen-shake {
+      animation: screenShake 0.44s ease;
+    }
+
+    /* Scène des personnages */
+    .stage {
+      position: absolute;
+      inset: 24px;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .char-wrapper {
+      position: absolute;
+      bottom: -5vh;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      transform: translateX(-50%) scale(0.98);
+      transform-origin: bottom center;
+      transition: left 0.5s ease, transform 0.4s ease, filter 0.2s ease, height 0.25s ease, bottom 0.25s ease;
+    }
+
+    /* Tailles PC : Yuri > Monika > Sayori > Natsuki (Natsuki légèrement agrandie mais reste la plus petite) */
+    #wrap-natsuki { left: 17%; z-index: 3; height: min(92.5dvh, 133vw); }
+    #wrap-monika  { left: 39%; z-index: 4; height: min(97.5dvh, 141vw); }
+    #wrap-yuri    { left: 61%; z-index: 4; height: min(100dvh, 146vw); }
+    #wrap-sayori  { left: 83%; z-index: 3; height: min(95dvh, 137vw); }
+
+    .char {
+      height: 100%;
+      width: auto;
+      max-width: none;
+      object-fit: contain;
+      object-position: bottom center;
+      filter: brightness(0.76) contrast(0.98);
+      transition: filter 0.2s ease;
+    }
+
+    .char-wrapper.active {
+      z-index: 10 !important;
+      transform: translateX(-50%) scale(1.03);
+    }
+
+    .char-wrapper.active .char {
+      filter: brightness(1.05) contrast(1.02) drop-shadow(0 0 12px rgba(255, 255, 255, 0.25));
+    }
+
+    @keyframes bounce {
+      0%, 100% { transform: translateX(-50%) translateY(0) scale(1.03); }
+      35% { transform: translateX(-50%) translateY(-16px) scale(1.04); }
+      70% { transform: translateX(-50%) translateY(2px) scale(1.02); }
+    }
+
+    @keyframes rattle {
+      0%, 100% { transform: translateX(-50%) scale(1.03); }
+      25% { transform: translateX(calc(-50% - 6px)) rotate(-0.8deg) scale(1.03); }
+      50% { transform: translateX(calc(-50% + 6px)) rotate(0.8deg) scale(1.03); }
+      75% { transform: translateX(calc(-50% - 3px)) rotate(-0.4deg) scale(1.03); }
+    }
+
+    .char-wrapper.active.anim-bounce { animation: bounce 0.36s ease; }
+    .char-wrapper.active.anim-rattle { animation: rattle 0.26s ease; }
+
+    /* Natsuki fonce pousser Sayori puis revient */
+    @keyframes natsukiPush {
+      0%   { left: 17%; transform: translateX(-50%) scale(1.03); }
+      42%  { left: 72%; transform: translateX(-50%) scale(1.05); }
+      56%  { left: 70%; transform: translateX(-50%) scale(1.03); }
+      100% { left: 17%; transform: translateX(-50%) scale(1.03); }
+    }
+
+    #wrap-natsuki.shoving {
+      z-index: 15 !important;
+      animation: natsukiPush 0.78s ease forwards !important;
+    }
+
+    /* Croche-pied de Natsuki sur Yuri */
+    @keyframes natsukiTripLunge {
+      0%   { left: 17%; transform: translateX(-50%) scale(1.02); }
+      45%  { left: 22%; transform: translateX(-50%) scale(1.06) rotate(3deg); }
+      100% { left: 17%; transform: translateX(-50%) scale(1.02); }
+    }
+
+    #wrap-natsuki.tripping {
+      z-index: 14 !important;
+      animation: natsukiTripLunge 0.38s ease forwards !important;
+    }
+
+    /* Sayori tombe et reste par terre */
+    #wrap-sayori.fallen {
+      transform: translateX(-50%) translateY(112vh) rotate(32deg) !important;
+      transition: transform 0.5s cubic-bezier(0.55, 0.05, 0.68, 0.19) !important;
+    }
+
+    /* Yuri traverse vers Natsuki puis tombe */
+    #wrap-yuri.walk-left {
+      left: 29% !important;
+      z-index: 11 !important;
+    }
+
+    #wrap-yuri.fallen {
+      left: 24% !important;
+      transform: translateX(-50%) translateY(112vh) rotate(-32deg) !important;
+      transition: transform 0.48s cubic-bezier(0.55, 0.05, 0.68, 0.19), left 0.32s ease !important;
+    }
+
+    /* Natsuki dégage vite vers la droite (côté le plus long) */
+    #wrap-natsuki.gone-right {
+      left: 124% !important;
+      z-index: 12 !important;
+      transition: left 0.44s cubic-bezier(0.42, 0, 0.85, 0.45) !important;
+    }
+
+    /* Monika reste seule et s'avance au centre */
+    #wrap-monika.solo-center {
+      left: 50% !important;
+      z-index: 14 !important;
+      transform: translateX(-50%) scale(1.11) translateY(3vh) !important;
+    }
+
+    #wrap-monika.solo-center .char {
+      filter: brightness(1.05) contrast(1.03);
+    }
+
+    /* Bouton Discord permanent : reste visible même quand tout le reste du GUI disparaît */
+    .discord-btn {
+      position: fixed;
+      bottom: 14px;
+      right: clamp(14px, 3vw, 32px);
+      z-index: 45;
+      display: inline-block;
+      background: linear-gradient(135deg, #5865f2, #eb459e);
+      color: #ffffff;
+      font-size: clamp(0.82rem, 1.3vw, 0.98rem);
+      font-weight: 700;
+      text-decoration: none;
+      padding: 8px 18px;
+      border-radius: 10px;
+      border: 2px solid #ffffff;
+      box-shadow: 0 4px 18px rgba(88, 101, 242, 0.6), 0 0 14px rgba(235, 69, 158, 0.45);
+      transition: transform 0.15s ease, box-shadow 0.2s ease, top 0.25s ease, bottom 0.25s ease;
+    }
+
+    .discord-btn:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 6px 24px rgba(88, 101, 242, 0.8), 0 0 20px rgba(235, 69, 158, 0.65);
+    }
+
+    /* Choix interactifs */
+    .choice-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      bottom: 24vh;
+      z-index: 30;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      padding: 0 4vw;
+      cursor: default;
+    }
+
+    .choice-overlay.visible {
+      display: flex;
+      animation: fadeIn 0.25s ease;
+    }
+
+    .choice-btn {
+      width: min(86vw, 760px);
+      border: none;
+      padding: clamp(10px, 1.8vh, 15px) 28px;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 250, 253, 0.92) 11%,
+        rgba(255, 250, 253, 0.92) 89%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      color: #362244;
+      font-size: clamp(0.95rem, 1.85vw, 1.25rem);
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.14s ease, color 0.14s ease, background 0.18s ease;
+    }
+
+    .choice-btn:hover {
+      transform: scale(1.025);
+      color: #c72874;
+    }
+
+    /* Bandeau de dialogue (disparaît complètement pendant les actions importantes) */
+    .textbox-container {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 20;
+      background: linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.82) 0%,
+        rgba(255, 248, 252, 0.92) 100%
+      );
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border-top: 2px solid rgba(255, 132, 184, 0.55);
+      padding: clamp(10px, 1.8vh, 18px) clamp(18px, 6vw, 76px) clamp(10px, 1.5vh, 15px);
+      min-height: clamp(114px, 23dvh, 188px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      transition: opacity 0.22s ease, transform 0.25s ease;
+    }
+
+    .textbox-container.gui-hidden {
+      opacity: 0;
+      transform: translateY(28px);
+      pointer-events: none;
+    }
+
+    .dialogue-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .speaker-name {
+      font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+
+    .progress-pill {
+      font-size: clamp(0.72rem, 1.15vw, 0.84rem);
+      font-weight: 600;
+      color: #8c5c7a;
+      opacity: 0.85;
+    }
+
+    .dialogue-text {
+      font-size: clamp(0.95rem, 1.85vw, 1.26rem);
+      line-height: 1.44;
+      color: #3a2342;
+      font-weight: 500;
+      min-height: 2.8em;
+      max-width: 960px;
+    }
+
+    .vn-menu {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: clamp(0.75rem, 1.2vw, 0.88rem);
+      color: #6b5882;
+      padding-right: 230px; /* laisse l'espace au bouton Discord fixe en bas à droite */
+    }
+
+    .menu-links {
+      display: flex;
+      gap: clamp(10px, 1.8vw, 20px);
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .menu-btn {
+      background: none;
+      border: none;
+      color: #5c6f9c;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+      transition: color 0.15s ease;
+    }
+
+    .menu-btn:hover, .menu-btn.active-mode {
+      color: #e03e84;
+      text-decoration: underline;
+    }
+
+    .click-prompt {
+      color: #d94a88;
+      font-style: italic;
+      font-weight: 600;
+    }
+
+    /* =================================================================
+       REFONTE COMPLÈTE POUR PETIT ÉCRAN / MOBILE (body.mode-mobile)
+       ================================================================= */
+    body.mode-mobile .discord-btn {
+      top: 10px;
+      bottom: auto;
+      right: 12px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      border-radius: 8px;
+    }
+
+    body.mode-mobile .vn-menu {
+      padding-right: 0;
+    }
+
+    /* Mobile en paysage */
+    body.mode-mobile #wrap-natsuki { left: 15%; height: 78dvh; bottom: -2vh; }
+    body.mode-mobile #wrap-monika  { left: 38%; height: 83dvh; bottom: -2vh; }
+    body.mode-mobile #wrap-yuri    { left: 62%; height: 85.5dvh; bottom: -2vh; }
+    body.mode-mobile #wrap-sayori  { left: 85%; height: 80.5dvh; bottom: -2vh; }
+
+    body.mode-mobile .textbox-container {
+      min-height: 84px;
+      padding: 7px 16px 6px;
+      gap: 4px;
+      border-radius: 14px 14px 0 0;
+      left: 2vw;
+      right: 2vw;
+      background: rgba(255, 248, 252, 0.90);
+    }
+
+    body.mode-mobile .speaker-name {
+      font-size: 0.98rem;
+    }
+
+    body.mode-mobile .dialogue-text {
+      font-size: 0.9rem;
+      line-height: 1.32;
+      min-height: 2.3em;
+    }
+
+    body.mode-mobile .vn-menu {
+      font-size: 0.72rem;
+    }
+
+    body.mode-mobile .choice-overlay {
+      bottom: 26vh;
+      gap: 8px;
+    }
+
+    body.mode-mobile .choice-btn {
+      padding: 8px 16px;
+      font-size: 0.88rem;
+      width: 92vw;
+    }
+
+    /* Mobile en portrait (si le joueur ne tourne pas son téléphone) */
+    @media (orientation: portrait) {
+      body.mode-mobile #wrap-natsuki { left: 15%; height: 50dvh; bottom: 26dvh; }
+      body.mode-mobile #wrap-monika  { left: 38%; height: 54dvh; bottom: 26dvh; }
+      body.mode-mobile #wrap-yuri    { left: 62%; height: 56dvh; bottom: 26dvh; }
+      body.mode-mobile #wrap-sayori  { left: 85%; height: 52dvh; bottom: 26dvh; }
+
+      body.mode-mobile .textbox-container {
+        left: 0;
+        right: 0;
+        border-radius: 0;
+        min-height: 26dvh;
+        padding: 12px 16px 12px;
+        gap: 8px;
+      }
+
+      body.mode-mobile .speaker-name { font-size: 1.15rem; }
+      body.mode-mobile .dialogue-text { font-size: 0.98rem; line-height: 1.42; min-height: 4em; }
+    }
+
+    /* Popup intégré "Juste Monika" */
+    .just-monika-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 5, 18, 0.62);
+      backdrop-filter: blur(3px);
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      animation: fadeIn 0.3s ease;
+      cursor: default;
+    }
+
+    .just-monika-overlay.visible { display: flex; }
+
+    .jm-window {
+      background: #fff4fa;
+      border: 4px solid #ff8ec0;
+      border-radius: 12px;
+      padding: 18px 22px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      max-width: min(88vw, 520px);
+      min-width: min(82vw, 320px);
+    }
+
+    .jm-image {
+      max-width: 100%;
+      max-height: 54dvh;
+      border-radius: 6px;
+      display: block;
+    }
+
+    .jm-fallback {
+      display: none;
+      padding: 20px 16px 6px;
+      text-align: center;
+    }
+
+    .jm-fallback.show { display: block; }
+    .jm-fallback h2 { font-size: 1.85rem; color: #4a2348; }
+
+    .jm-ok-btn {
+      background: #ffffff;
+      color: #d63384;
+      border: 3px solid #ff6ea9;
+      border-radius: 8px;
+      padding: 7px 44px;
+      font-size: 1.15rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
+    }
+
+    .jm-ok-btn:hover {
+      background: #ff6ea9;
+      color: #ffffff;
+      transform: scale(1.04);
+    }
+
+    /* Écran final minimaliste : fond rose sobre + juste le bouton */
+    .minimal-end-screen {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: #ffd6ea;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+      cursor: default;
+      animation: fadeIn 0.4s ease;
+    }
+
+    .minimal-end-screen.visible { display: flex; }
+
+    .minimal-discord-btn {
+      display: inline-block;
+      background: linear-gradient(135deg, #5865f2, #eb459e);
+      color: #ffffff;
+      font-size: clamp(1.05rem, 2vw, 1.35rem);
+      font-weight: 700;
+      text-decoration: none;
+      padding: 16px 36px;
+      border-radius: 12px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 6px 24px rgba(88, 101, 242, 0.55), 0 0 18px rgba(235, 69, 158, 0.4);
+      transition: transform 0.18s ease, box-shadow 0.2s ease;
+    }
+
+    .minimal-discord-btn:hover {
+      transform: translateY(-2px) scale(1.04);
+      box-shadow: 0 10px 30px rgba(88, 101, 242, 0.72), 0 0 24px rgba(235, 69, 158, 0.55);
+    }
+
+    .replay-btn {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: none;
+      border: none;
+      color: rgba(120, 45, 88, 0.55);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .replay-btn:hover {
+      color: rgba(120, 45, 88, 0.95);
+      text-decoration: underline;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Musique de fond -->
+  <audio id="bgm" src="assets/audio/bgm.mp3" loop preload="auto"></audio>
+
+  <!-- Écran de lancement : choix Petit écran / Grand écran + plein écran immédiat -->
+  <div class="launch-overlay" id="launchOverlay">
+    <div class="launch-card">
+      <h1 class="launch-title">Présentation du Club</h1>
+      <p class="launch-sub">Choisis la taille de ton écran pour lancer l'affichage en plein écran :</p>
+      <div class="launch-buttons">
+        <button type="button" class="launch-choice-btn btn-small-screen" id="btnStartMobile">
+          <span>📱 Petit écran</span>
+          <span class="sub-tag">Mobile / Écran compact</span>
+        </button>
+        <button type="button" class="launch-choice-btn btn-large-screen" id="btnStartPC">
+          <span>🖥️ Grand écran</span>
+          <span class="sub-tag">PC / Ordinateur portable</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scène principale -->
+  <div class="scene-viewport" id="sceneViewport">
+    <main class="stage" aria-hidden="true">
+      <div id="wrap-natsuki" class="char-wrapper">
+        <img id="img-natsuki" class="char" src="assets/images/natsuki/Schoolc.webp" alt="Natsuki" />
+      </div>
+      <div id="wrap-monika" class="char-wrapper">
+        <img id="img-monika" class="char" src="assets/images/monika/Mon1.webp" alt="Monika" />
+      </div>
+      <div id="wrap-yuri" class="char-wrapper">
+        <img id="img-yuri" class="char" src="assets/images/yuri/Yuri_school_2.webp" alt="Yuri" />
+      </div>
+      <div id="wrap-sayori" class="char-wrapper">
+        <img id="img-sayori" class="char" src="assets/images/sayori/Say1.webp" alt="Sayori" />
+      </div>
+    </main>
+  </div>
+
+  <!-- Bouton Discord permanent (reste affiché même quand le GUI disparaît) -->
+  <a
+    class="discord-btn"
+    id="discordBtn"
+    href="https://discord.gg/ZyWWaHuc5h"
+    target="_blank"
+    rel="noopener noreferrer"
+  >
+    Rejoindre le serveur Discord ▶
+  </a>
+
+  <!-- Choix interactifs -->
+  <div class="choice-overlay" id="choiceOverlay"></div>
+
+  <!-- Bandeau de dialogue -->
+  <section class="textbox-container" id="vnBox">
+    <div class="dialogue-header">
+      <div class="speaker-name" id="speakerName">Monika</div>
+      <div class="progress-pill" id="progressPill">1</div>
+    </div>
+    <p class="dialogue-text" id="dialogueText"></p>
+    <div class="vn-menu">
+      <div class="menu-links">
+        <button type="button" class="menu-btn" id="btnBack">Retour</button>
+        <button type="button" class="menu-btn" id="btnAuto">Auto : OFF</button>
+        <button type="button" class="menu-btn" id="btnSound">Son : ON</button>
+        <button type="button" class="menu-btn" id="btnScreenMode">Format : PC</button>
+        <button type="button" class="menu-btn" id="btnFullscreen">Plein écran</button>
+      </div>
+      <span class="click-prompt" id="clickPrompt">Clique n'importe où ▶</span>
+    </div>
+  </section>
+
+  <!-- Popup intégré "Juste Monika" -->
+  <div class="just-monika-overlay" id="justMonikaOverlay">
+    <div class="jm-window">
+      <img
+        id="jmImage"
+        class="jm-image"
+        src="assets/images/monika/just_monika.png"
+        alt="Juste Monika"
+        onerror="this.style.display='none'; document.getElementById('jmFallback').classList.add('show');"
+      />
+      <div class="jm-fallback" id="jmFallback">
+        <h2>Juste Monika.</h2>
+      </div>
+      <button type="button" class="jm-ok-btn" id="jmOkBtn">OK</button>
+    </div>
+  </div>
+
+  <!-- Écran final minimaliste -->
+  <div class="minimal-end-screen" id="minimalEndScreen">
+    <a
+      class="minimal-discord-btn"
+      href="https://discord.gg/ZyWWaHuc5h"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Rejoindre le serveur Discord ▶
+    </a>
+    <button type="button" class="replay-btn" id="replayBtn">↺ Rejouer</button>
+  </div>
+
+  <script>
+    // 1. Préchargement des images
+    const PRELOAD_ASSETS = [
+      "clubroom.jpg",
+      "assets/images/natsuki/Schoolc.webp",
+      "assets/images/natsuki/Schools.webp",
+      "assets/images/natsuki/Untitled93_20171106173944.webp",
+      "assets/images/natsuki/Natsukiheadturn.webp",
+      "assets/images/monika/Mon1.webp",
+      "assets/images/monika/Ika2.webp",
+      "assets/images/monika/Ikaa3.webp",
+      "assets/images/monika/3aa.webp",
+      "assets/images/monika/just_monika.png",
+      "assets/images/yuri/Yuri_school_2.webp",
+      "assets/images/yuri/Y1Hand.webp",
+      "assets/images/yuri/YSShy2.webp",
+      "assets/images/yuri/YuriScared2Hands.webp",
+      "assets/images/sayori/Say1.webp",
+      "assets/images/sayori/Say16.webp",
+      "assets/images/sayori/Ori24.webp",
+      "assets/images/sayori/3a.webp"
+    ];
+    PRELOAD_ASSETS.forEach(src => { const img = new Image(); img.src = src; });
+
+    // 2. Plein écran + choix Petit écran / Grand écran
+    const launchOverlay = document.getElementById("launchOverlay");
+    const btnStartMobile = document.getElementById("btnStartMobile");
+    const btnStartPC = document.getElementById("btnStartPC");
+    const btnScreenMode = document.getElementById("btnScreenMode");
+    const btnFullscreen = document.getElementById("btnFullscreen");
+    let launched = false;
+    let isMobileMode = false;
+
+    function requestAppFullscreen(lockLandscape) {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) {
+        const p = req.call(el);
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            if (lockLandscape && screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock("landscape").catch(() => {});
+            }
+          }).catch(() => {});
+        }
+      }
+    }
+
+    function applyScreenMode(mobile) {
+      isMobileMode = mobile;
+      document.body.classList.toggle("mode-mobile", mobile);
+      document.body.classList.toggle("mode-pc", !mobile);
+      btnScreenMode.textContent = mobile ? "Format : Mobile" : "Format : PC";
+    }
+
+    function startExperience(mobile) {
+      applyScreenMode(mobile);
+      requestAppFullscreen(mobile);
+      launched = true;
+      launchOverlay.classList.add("hidden");
+      ensureAudio();
+      playUiClick();
+      renderCurrent(true);
+    }
+
+    btnStartMobile.addEventListener("click", (e) => {
+      e.stopPropagation();
+      startExperience(true);
+    });
+
+    btnStartPC.addEventListener("click", (e) => {
+      e.stopPropagation();
+      startExperience(false);
+    });
+
+    btnScreenMode.addEventListener("click", (e) => {
+      e.stopPropagation();
+      applyScreenMode(!isMobileMode);
+    });
+
+    btnFullscreen.addEventListener("click", (e) => {
+      e.stopPropagation();
+      requestAppFullscreen(isMobileMode);
+    });
+
+    // 3. Audio (MP3 + bruitages légers)
+    const bgm = document.getElementById("bgm");
+    bgm.volume = 0.30;
+    let soundEnabled = true;
+    let bgmStarted = false;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!soundEnabled) return;
+      if (!bgmStarted) {
+        bgm.play().then(() => { bgmStarted = true; }).catch(() => {});
+      }
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    const VOICE_PITCH = { natsuki: 520, sayori: 460, monika: 390, yuri: 320 };
+
+    function playBlip(who) {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = (VOICE_PITCH[who] || 400) + (Math.random() * 28 - 14);
+        gain.gain.setValueAtTime(0.022, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.032);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.035);
+      } catch (_) {}
+    }
+
+    function playThud() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.24);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.3);
+      } catch (_) {}
+    }
+
+    function playUiClick() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(640, now);
+        osc.frequency.exponentialRampToValueAtTime(860, now + 0.06);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.075);
+      } catch (_) {}
+    }
+
+    // 4. Personnages
+    const DEFAULT_SPRITES = {
+      natsuki: "assets/images/natsuki/Schoolc.webp",
+      monika:  "assets/images/monika/Mon1.webp",
+      yuri:    "assets/images/yuri/Yuri_school_2.webp",
+      sayori:  "assets/images/sayori/Say1.webp"
+    };
+
+    const CHARS = {
+      natsuki: { name: "Natsuki", color: "#d6337a", wrap: document.getElementById("wrap-natsuki"), img: document.getElementById("img-natsuki") },
+      monika:  { name: "Monika",  color: "#1e8250", wrap: document.getElementById("wrap-monika"),  img: document.getElementById("img-monika") },
+      yuri:    { name: "Yuri",    color: "#7a3b9e", wrap: document.getElementById("wrap-yuri"),    img: document.getElementById("img-yuri") },
+      sayori:  { name: "Sayori",  color: "#e65384", wrap: document.getElementById("wrap-sayori"),  img: document.getElementById("img-sayori") }
+    };
+
+    // 5. Scénario complet (hideGui masque tout le GUI sauf le bouton Discord pendant les actions clés)
+    const NODES = {
+      s1:  { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Bonjour ! Merci de passer par ici. On a quelques minutes pour te présenter notre serveur Discord.", next: "s2" },
+      s2:  { who: "sayori",  sprite: "assets/images/sayori/Ori24.webp", anim: "bounce", text: "Coucouuu ! Attends, c'est déjà commencé ? J'ai même pas fini d'attacher mes chaussures, j'en ai une bleue et une noire ce matin !", next: "s3" },
+      s3:  { who: "natsuki", sprite: "assets/images/natsuki/Schools.webp", anim: "rattle", text: "Mais tout le monde s'en fout de tes chaussures, Sayori ! Concentre-toi deux secondes, on est censées présenter le serveur !", next: "s4" },
+      s4:  { who: "monika",  sprite: "assets/images/monika/Ika2.webp",  anim: "bounce", text: "Calmez-vous… L'idée est toute simple : expliquer que c'est un serveur classique, tranquille, où on discute sans prise de tête.", next: "s5" },
+      s5:  { who: "sayori",  sprite: "assets/images/sayori/Say1.webp",  anim: "bounce", text: "Oui ! En gros tu arrives, tu dis bonjour, et si t'as de la chance quelqu'un te raconte ce qu'il a mangé à midi !", next: "s6" },
+      s6:  { who: "natsuki", sprite: "assets/images/natsuki/Natsukiheadturn.webp", anim: "rattle", text: "Génial comme argument, vraiment. « Venez sur le serveur, on parle de pâtes au beurre ». T'as un don pour faire fuir les gens.", next: "s7" },
+      s7:  { who: "sayori",  sprite: "assets/images/sayori/3a.webp",    anim: "bounce", text: "Hé, c'est super bon les pâtes au beurre ! En plus hier j'ai failli faire cramer de l'eau, ça fait déjà un super sujet !", next: "s8" },
+      s8:  { who: "natsuki", sprite: "assets/images/natsuki/Schools.webp", anim: "rattle", text: "Comment tu fais pour cramer de l'eau, sérieusement ?! Arrête de parler, tu sabotes tout !", next: "s9" },
+      s9:  { who: "yuri",    sprite: "assets/images/yuri/Yuri_school_2.webp", anim: "bounce", text: "Hum… excusez-moi, mais peut-être qu'il faudrait présenter le serveur de façon un peu plus… séduisante.", next: "s10" },
+      s10: { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Pourquoi pas, Yuri, tant qu'on reste sur ce qui existe vraiment dans les salons.", next: "s11" },
+      s11: { who: "sayori",  sprite: "assets/images/sayori/Ori24.webp", anim: "bounce", text: "Attendez ! Moi je veux montrer qu'on peut faire la ola dès que quelqu'un clique sur le bouton comme çaaa—", next: "s12" },
+      s12: { who: "natsuki", sprite: "assets/images/natsuki/Schools.webp", anim: "rattle", text: "Arrête de gesticuler devant tout le monde, tu vas m'envoyer ton coude dans la figure !", next: "s13" },
+      s13: { who: "sayori",  sprite: "assets/images/sayori/Say1.webp",  anim: "bounce", text: "Mais non regarde, je recule juste un petit peu et je saute comme ça—", next: "s14" },
+
+      // Action 1 : Natsuki pousse Sayori -> tout le GUI disparaît sauf le bouton Discord pendant la chute
+      s14: { who: "natsuki", sprite: "assets/images/natsuki/Schools.webp", event: "natsuki_shove_sayori", hideGui: 1150, text: "Pousse-toi de là, tu me saoules !!", next: "s15" },
+      s15: { who: "sayori",  sprite: "assets/images/sayori/Say16.webp", text: "Aïe… ouh là… mon dos… j'ai vraiment mal là… je reste par terre deux secondes…", next: "s16" },
+      s16: { who: "monika",  sprite: "assets/images/monika/Ikaa3.webp", anim: "rattle", text: "Natsuki ! Tu viens sérieusement de la pousser par terre en pleine présentation ?!", next: "s17" },
+      s17: { who: "natsuki", sprite: "assets/images/natsuki/Natsukiheadturn.webp", anim: "rattle", text: "Elle avait qu'à tenir en place deux minutes ! Bon, on avance ou on reste bloquées là jusqu'à demain ?", next: "s18" },
+
+      // Sayori oubliée au sol — Yuri glisse ses sous-entendus douteux
+      s18: { who: "yuri",    sprite: "assets/images/yuri/Y1Hand.webp",  anim: "bounce", text: "Bien… maintenant qu'il y a un peu moins d'agitation, laisse-moi te parler de ce que tu pourrais trouver chez nous.", next: "s19" },
+      s19: { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Vas-y Yuri, présente simplement les discussions du serveur.", next: "s20" },
+      s20: { who: "yuri",    sprite: "assets/images/yuri/Yuri_school_2.webp", anim: "bounce", text: "Officiellement, bien sûr, c'est un serveur tout à fait classique. Je ne promets rien noir sur blanc, évidemment…", next: "s21" },
+      s21: { who: "yuri",    sprite: "assets/images/yuri/Y1Hand.webp",  anim: "bounce", text: "Disons simplement que certains membres chanceux voient parfois tomber un petit Discord Nitro, de temps à autre… Enfin, je n'affirme rien.", next: "s22" },
+      s22: { who: "monika",  sprite: "assets/images/monika/Ika2.webp",  anim: "rattle", text: "Attends… quoi ? Yuri, il n'y a aucun Nitro qui tombe ici. Pourquoi tu dis ça ?", next: "s23" },
+      s23: { who: "yuri",    sprite: "assets/images/yuri/Yuri_school_2.webp", anim: "bounce", text: "Oh, je n'ai rien garanti, Monika… Je souligne juste que l'ambiance peut être généreuse. On évoque même quelques Robux parfois, selon les semaines…", next: "s24" },
+      s24: { who: "natsuki", sprite: "assets/images/natsuki/Schools.webp", anim: "rattle", text: "Hein ?! Des Robux ?! On n'a jamais donné un seul Robux ici ! T'es en train de raconter des salades en souriant !", next: "s25" },
+      s25: { who: "yuri",    sprite: "assets/images/yuri/Y1Hand.webp",  anim: "bounce", text: "Je parle au conditionnel, Natsuki… Tout comme nos petits rendez-vous du week-end, où il se dit qu'on croise pas mal d'e-girls et quelques catboys très aimables…",
+        choices: [
+          { label: "« Attends, y'a vraiment des Nitro et des Robux gratuits ? »", next: "c1_a1" },
+          { label: "« Ça sent quand même un peu l'arnaque ton truc, Yuri… »", next: "c1_b1" },
+          { label: "« Moi je veux juste un serveur normal pour discuter. »", next: "c1_c1" }
+        ]
+      },
+
+      c1_a1: { who: "monika",  sprite: "assets/images/monika/Ikaa3.webp", anim: "rattle", text: "Non ! Ne l'écoute surtout pas, il n'y a ni Nitro, ni Robux, ni soirées spéciales le week-end !", next: "c1_a2" },
+      c1_a2: { who: "yuri",    sprite: "assets/images/yuri/YSShy2.webp",  anim: "rattle", text: "J-j'ai bien précisé que je n'affirmais rien… Ce sont des possibilités… théoriques.", next: "s26" },
+
+      c1_b1: { who: "natsuki", sprite: "assets/images/natsuki/Untitled93_20171106173944.webp", anim: "bounce", text: "Haha, merci ! Même derrière l'écran ça se voit à dix kilomètres qu'elle invente tout !", next: "c1_b2" },
+      c1_b2: { who: "yuri",    sprite: "assets/images/yuri/YSShy2.webp",  anim: "rattle", text: "C-ce n'est pas de l'arnaque, c'est juste… une manière un peu optimiste de formuler les choses.", next: "s26" },
+
+      c1_c1: { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Ouf, merci ! C'est exactement ce qu'est ce serveur : un endroit classique, sans cadeaux bidon ni fausses annonces.", next: "c1_c2" },
+      c1_c2: { who: "yuri",    sprite: "assets/images/yuri/YSShy2.webp",  anim: "rattle", text: "Oh… bon, très bien. J'essayais seulement de rendre la présentation un peu plus attirante…", next: "s26" },
+
+      s26: { who: "monika",  sprite: "assets/images/monika/Ika2.webp",  anim: "rattle", text: "Yuri, sérieusement, arrête d'inventer des trucs. Les gens préfèrent qu'on soit honnêtes.", next: "s27" },
+      s27: { who: "natsuki", sprite: "assets/images/natsuki/Natsukiheadturn.webp", anim: "rattle", text: "T'es toute rouge, assume au moins que t'as essayé de vendre du vent.", next: "s28" },
+
+      // Action 2 : Yuri gênée traverse -> GUI disparaît -> Natsuki lui fait un croche-pied -> GUI disparaît
+      s28: { who: "yuri",    sprite: "assets/images/yuri/YSShy2.webp",  event: "yuri_leave", hideGui: 850, text: "Uuuh… c'est beaucoup trop embarrassant. Je vais aller lire mes livres tranquille dans le fond, excusez-moi…", next: "s29" },
+      s29: { who: "yuri",    sprite: "assets/images/yuri/YuriScared2Hands.webp", event: "yuri_trip", hideGui: 1150, text: "Hein— ?! AÏE !! Natsuki, pourquoi tu as mis ton pied ?!", next: "s30" },
+      s30: { who: "natsuki", sprite: "assets/images/natsuki/Untitled93_20171106173944.webp", anim: "rattle", text: "C'est pas de ma faute ! Tu regardais même pas devant toi, t'as marché beaucoup trop vite !", next: "s31" },
+      s31: { who: "monika",  sprite: "assets/images/monika/Ikaa3.webp", anim: "rattle", text: "Natsuki… tu viens de la faire tomber juste devant moi.", next: "s32" },
+      s32: { who: "natsuki", sprite: "assets/images/natsuki/Schools.webp", anim: "rattle", text: "J'ai juste bougé la jambe ! C'est elle qui court comme une dingue parce qu'elle assume pas ses bobards !", next: "s33" },
+
+      // Action 3 : Monika souffle et dégage Natsuki avec les gâteaux dans le placard -> GUI disparaît pendant sa course
+      s33: { who: "monika",  sprite: "assets/images/monika/Ikaa3.webp", anim: "bounce", text: "*Soupir…* Franchement, impossible de finir une phrase avec vous.", next: "s34" },
+      s34: { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Au fait, Natsuki… il y a plein de gâteaux qui t'attendent dans le placard.", next: "s35" },
+      s35: { who: "natsuki", sprite: "assets/images/natsuki/Schoolc.webp", anim: "bounce", text: "QUOI ?! Plein de gâteaux dans le placard ?! Fallait le dire direct !", next: "s36" },
+      s36: { who: "natsuki", sprite: "assets/images/natsuki/Untitled93_20171106173944.webp", event: "natsuki_gone_right", hideGui: 850, text: "J'y fonce avant qu'il n'en reste plus ! Salut !", next: "s37" },
+
+      // Action 4 : Monika seule au centre -> GUI disparaît brièvement pendant qu'elle avance
+      s37: { who: "monika",  sprite: "assets/images/monika/3aa.webp",   event: "monika_solo", hideGui: 750, text: "Ouf… Enfin du calme. Et évidemment, elle est partie du côté le plus long.", next: "s38" },
+      s38: { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Je suis vraiment désolée pour tout ce cirque. N'écoute surtout pas les trois idiotes.",
+        choices: [
+          { label: "« Elles sont toujours comme ça sur le serveur ? »", next: "c2_a1" },
+          { label: "« Au moins on s'ennuie pas ici. »", next: "c2_b1" }
+        ]
+      },
+
+      c2_a1: { who: "monika", sprite: "assets/images/monika/Ikaa3.webp", anim: "bounce", text: "Heureusement non, pas à ce point-là ! En vrai, c'est juste un serveur classique et détendu pour discuter.", next: "s39" },
+      c2_b1: { who: "monika", sprite: "assets/images/monika/Ika2.webp",  anim: "bounce", text: "Haha, c'est vrai qu'on ne manque jamais d'ambiance. Mais rassure-toi, sur le serveur c'est chill et sans prise de tête.", next: "s39" },
+
+      s39: { who: "monika",  sprite: "assets/images/monika/Mon1.webp",  anim: "bounce", text: "Pas de faux cadeaux, pas de promesses exagérées : juste un endroit sympa pour passer quand tu as envie de discuter.", next: "s40" },
+      s40: { who: "monika",  sprite: "assets/images/monika/3aa.webp",   anim: "bounce", text: "Maintenant qu'il ne reste plus que nous deux… clique une dernière fois.", next: null }
+    };
+
+    const TOTAL_APPROX = 42;
+    let history = ["s1"];
+    let typing = false;
+    let autoPlay = false;
+    let awaitingChoice = false;
+    let guiHidden = false;
+    let timer = null;
+    let autoTimer = null;
+    let eventTimer = null;
+    let guiRevealTimer = null;
+    let currentText = "";
+    let endingPhase = 0;
+
+    const sceneViewport = document.getElementById("sceneViewport");
+    const vnBox = document.getElementById("vnBox");
+    const speakerName = document.getElementById("speakerName");
+    const progressPill = document.getElementById("progressPill");
+    const textBox = document.getElementById("dialogueText");
+    const clickPrompt = document.getElementById("clickPrompt");
+    const choiceOverlay = document.getElementById("choiceOverlay");
+    const btnBack = document.getElementById("btnBack");
+    const btnAuto = document.getElementById("btnAuto");
+    const btnSound = document.getElementById("btnSound");
+    const justMonikaOverlay = document.getElementById("justMonikaOverlay");
+    const jmOkBtn = document.getElementById("jmOkBtn");
+    const minimalEndScreen = document.getElementById("minimalEndScreen");
+    const replayBtn = document.getElementById("replayBtn");
+
+    function triggerScreenShake() {
+      sceneViewport.classList.remove("screen-shake");
+      void sceneViewport.offsetWidth;
+      sceneViewport.classList.add("screen-shake");
+    }
+
+    function hideChoices() {
+      awaitingChoice = false;
+      choiceOverlay.classList.remove("visible");
+      choiceOverlay.innerHTML = "";
+    }
+
+    function showChoices(choices) {
+      awaitingChoice = true;
+      clearTimeout(autoTimer);
+      choiceOverlay.innerHTML = "";
+      choices.forEach((ch) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "choice-btn";
+        btn.textContent = ch.label;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          ensureAudio();
+          playUiClick();
+          hideChoices();
+          history.push(ch.next);
+          renderCurrent(true);
+        });
+        choiceOverlay.appendChild(btn);
+      });
+      choiceOverlay.classList.add("visible");
+      clickPrompt.textContent = "Choisis une réponse";
+    }
+
+    function setGuiHidden(hidden) {
+      guiHidden = hidden;
+      vnBox.classList.toggle("gui-hidden", hidden);
+    }
+
+    function syncSceneFromHistory(isFreshStep) {
+      clearTimeout(eventTimer);
+
+      const sprites = { ...DEFAULT_SPRITES };
+      let sayoriFallen = false;
+      let yuriWalking = false;
+      let yuriFallen = false;
+      let natsukiGone = false;
+      let monikaSolo = false;
+
+      const lastIdx = history.length - 1;
+      const currentNode = NODES[history[lastIdx]];
+
+      for (let i = 0; i < history.length; i++) {
+        const n = NODES[history[i]];
+        if (n.sprite) sprites[n.who] = n.sprite;
+
+        const isCurrentFresh = (i === lastIdx && isFreshStep);
+
+        if (n.event === "natsuki_shove_sayori" && !isCurrentFresh) {
+          sayoriFallen = true;
+          sprites.sayori = "assets/images/sayori/Say16.webp";
+        }
+        if (n.event === "yuri_leave") {
+          yuriWalking = true;
+        }
+        if (n.event === "yuri_trip" && !isCurrentFresh) {
+          yuriWalking = false;
+          yuriFallen = true;
+        }
+        if (n.event === "natsuki_gone_right") {
+          natsukiGone = true;
+        }
+        if (n.event === "monika_solo") {
+          monikaSolo = true;
+        }
+      }
+
+      CHARS.natsuki.wrap.classList.remove("shoving", "tripping", "gone-right");
+      CHARS.sayori.wrap.classList.remove("fallen");
+      CHARS.yuri.wrap.classList.remove("walk-left", "fallen");
+      CHARS.monika.wrap.classList.remove("solo-center");
+
+      Object.entries(sprites).forEach(([k, src]) => {
+        if (!CHARS[k].img.src.endsWith(src)) {
+          CHARS[k].img.src = src;
+        }
+      });
+
+      if (sayoriFallen) CHARS.sayori.wrap.classList.add("fallen");
+      if (yuriWalking && !(currentNode.event === "yuri_trip" && isFreshStep)) {
+        CHARS.yuri.wrap.classList.add("walk-left");
+      }
+      if (yuriFallen) CHARS.yuri.wrap.classList.add("fallen");
+      if (natsukiGone) CHARS.natsuki.wrap.classList.add("gone-right");
+      if (monikaSolo) CHARS.monika.wrap.classList.add("solo-center");
+
+      if (isFreshStep && currentNode.event === "natsuki_shove_sayori") {
+        void CHARS.natsuki.wrap.offsetWidth;
+        CHARS.natsuki.wrap.classList.add("shoving");
+        eventTimer = setTimeout(() => {
+          CHARS.sayori.img.src = "assets/images/sayori/Say16.webp";
+          CHARS.sayori.wrap.classList.add("fallen");
+          triggerScreenShake();
+          playThud();
+        }, 310);
+      }
+
+      if (isFreshStep && currentNode.event === "yuri_trip") {
+        CHARS.yuri.wrap.classList.add("walk-left");
+        CHARS.natsuki.img.src = "assets/images/natsuki/Untitled93_20171106173944.webp";
+        void CHARS.natsuki.wrap.offsetWidth;
+        CHARS.natsuki.wrap.classList.add("tripping");
+        eventTimer = setTimeout(() => {
+          CHARS.yuri.wrap.classList.remove("walk-left");
+          CHARS.yuri.wrap.classList.add("fallen");
+          triggerScreenShake();
+          playThud();
+        }, 230);
+      }
+    }
+
+    function openJustMonika() {
+      endingPhase = 1;
+      autoPlay = false;
+      clearTimeout(autoTimer);
+      playUiClick();
+      bgm.volume = 0.12;
+      justMonikaOverlay.classList.add("visible");
+    }
+
+    function openMinimalEnd() {
+      endingPhase = 2;
+      playUiClick();
+      justMonikaOverlay.classList.remove("visible");
+      minimalEndScreen.classList.add("visible");
+    }
+
+    jmOkBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openMinimalEnd();
+    });
+
+    replayBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      playUiClick();
+      minimalEndScreen.classList.remove("visible");
+      endingPhase = 0;
+      history = ["s1"];
+      bgm.volume = 0.30;
+      renderCurrent(true);
+    });
+
+    function scheduleAutoNext() {
+      clearTimeout(autoTimer);
+      if (!autoPlay || endingPhase > 0 || awaitingChoice || guiHidden) return;
+      const node = NODES[history[history.length - 1]];
+      if (node.choices) return;
+      autoTimer = setTimeout(() => {
+        if (node.next) {
+          history.push(node.next);
+          renderCurrent(true);
+        } else {
+          openJustMonika();
+        }
+      }, 2500);
+    }
+
+    function startTypingLine(node) {
+      clearInterval(timer);
+      clearTimeout(autoTimer);
+      currentText = node.text;
+      textBox.textContent = "";
+      typing = true;
+
+      let pos = 0;
+      timer = setInterval(() => {
+        textBox.textContent += currentText.charAt(pos);
+        if (pos % 3 === 0 && currentText.charAt(pos).trim() !== "") {
+          playBlip(node.who);
+        }
+        pos++;
+        if (pos >= currentText.length) {
+          clearInterval(timer);
+          typing = false;
+          if (node.choices) {
+            showChoices(node.choices);
+          } else {
+            scheduleAutoNext();
+          }
+        }
+      }, 22);
+    }
+
+    function renderCurrent(isFreshStep = true) {
+      hideChoices();
+      clearTimeout(guiRevealTimer);
+      clearInterval(timer);
+      clearTimeout(autoTimer);
+
+      const nodeId = history[history.length - 1];
+      const node = NODES[nodeId];
+      const actor = CHARS[node.who];
+
+      syncSceneFromHistory(isFreshStep);
+
+      Object.entries(CHARS).forEach(([k, c]) => {
+        c.wrap.classList.toggle("active", k === node.who);
+      });
+
+      actor.wrap.classList.remove("anim-bounce", "anim-rattle");
+      void actor.wrap.offsetWidth;
+      if (node.anim && isFreshStep) actor.wrap.classList.add(`anim-${node.anim}`);
+
+      speakerName.textContent = actor.name;
+      speakerName.style.color = actor.color;
+      progressPill.textContent = `${history.length} / ${TOTAL_APPROX}`;
+      clickPrompt.textContent = node.next === null && !node.choices ? "Clique pour continuer ▶" : "Clique n'importe où ▶";
+
+      // Disparition complète du GUI (sauf bouton Discord) pendant les actions importantes
+      if (isFreshStep && node.hideGui) {
+        setGuiHidden(true);
+        textBox.textContent = "";
+        typing = false;
+        guiRevealTimer = setTimeout(() => {
+          setGuiHidden(false);
+          startTypingLine(node);
+        }, node.hideGui);
+      } else {
+        setGuiHidden(false);
+        startTypingLine(node);
+      }
+    }
+
+    function handleNext() {
+      if (!launched || endingPhase > 0 || awaitingChoice) return;
+      ensureAudio();
+
+      const node = NODES[history[history.length - 1]];
+
+      // Si le GUI est caché pendant une action, un clic le réaffiche et lance le texte
+      if (guiHidden) {
+        clearTimeout(guiRevealTimer);
+        setGuiHidden(false);
+        startTypingLine(node);
+        return;
+      }
+
+      if (typing) {
+        clearInterval(timer);
+        textBox.textContent = currentText;
+        typing = false;
+        if (node.choices) {
+          showChoices(node.choices);
+        } else {
+          scheduleAutoNext();
+        }
+        return;
+      }
+
+      if (node.next) {
+        history.push(node.next);
+        renderCurrent(true);
+      } else {
+        openJustMonika();
+      }
+    }
+
+    btnBack.addEventListener("click", (e) => {
+      e.stopPropagation();
+      ensureAudio();
+      if (endingPhase > 0) return;
+      if (history.length > 1) {
+        history.pop();
+        renderCurrent(false);
+      }
+    });
+
+    btnAuto.addEventListener("click", (e) => {
+      e.stopPropagation();
+      ensureAudio();
+      if (endingPhase > 0) return;
+      autoPlay = !autoPlay;
+      btnAuto.textContent = autoPlay ? "Auto : ON" : "Auto : OFF";
+      btnAuto.classList.toggle("active-mode", autoPlay);
+      if (autoPlay && !typing && !awaitingChoice && !guiHidden) {
+        scheduleAutoNext();
+      } else if (!autoPlay) {
+        clearTimeout(autoTimer);
+      }
+    });
+
+    btnSound.addEventListener("click", (e) => {
+      e.stopPropagation();
+      soundEnabled = !soundEnabled;
+      btnSound.textContent = soundEnabled ? "Son : ON" : "Son : OFF";
+      btnSound.classList.toggle("active-mode", !soundEnabled);
+      if (soundEnabled) {
+        bgm.muted = false;
+        ensureAudio();
+      } else {
+        bgm.muted = true;
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!launched || endingPhase > 0 || awaitingChoice) return;
+      if (e.target.closest("a, button, .launch-overlay")) return;
+      handleNext();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (!launched) return;
+      if (endingPhase === 1 && (e.code === "Space" || e.code === "Enter")) {
+        e.preventDefault();
+        openMinimalEnd();
+        return;
+      }
+      if (endingPhase > 0 || awaitingChoice) return;
+
+      if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowRight") {
+        if (document.activeElement && document.activeElement.tagName === "A") return;
+        e.preventDefault();
+        handleNext();
+      } else if (e.code === "ArrowLeft" && history.length > 1) {
+        e.preventDefault();
+        history.pop();
+        renderCurrent(false);
+      }
+    });
+  </script>
+</body>
+</html>
